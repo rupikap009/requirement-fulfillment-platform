@@ -12,7 +12,6 @@ class Settings(BaseSettings):
     web_origins_extra: str = ""
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-2.5-flash"
-    admin_emails: str = ""
     access_token_minutes: int = 60
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -25,10 +24,6 @@ class Settings(BaseSettings):
             if normalized:
                 origins.append(normalized if "://" in normalized else f"https://{normalized}")
         return origins
-
-    @property
-    def configured_admin_emails(self) -> set[str]:
-        return {email.strip().lower() for email in self.admin_emails.split(",") if email.strip()}
 
     @property
     def sqlalchemy_database_url(self) -> str:

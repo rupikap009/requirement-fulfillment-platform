@@ -28,6 +28,7 @@ from app.models import (
 from app.schemas import (
     BusinessCreate,
     BusinessOut,
+    AdminBusinessOut,
     AuthOut,
     CollaborationCreate,
     ComponentInput,
@@ -251,7 +252,6 @@ def register(payload: UserRegister, response: Response, db: Session = Depends(ge
         full_name=payload.full_name.strip(),
         email=email,
         password_hash=hash_password(payload.password),
-        is_admin=email in settings.configured_admin_emails,
     )
     db.add(user)
     db.commit()
@@ -344,12 +344,12 @@ def update_business(
     return business
 
 
-@router.get("/admin/businesses", response_model=list[BusinessOut])
+@router.get("/admin/businesses", response_model=list[AdminBusinessOut])
 def verification_queue(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     return db.scalars(select(Business).where(Business.verification_status == "pending").order_by(Business.created_at)).all()
 
 
-@router.patch("/admin/businesses/{business_id}/verification", response_model=BusinessOut)
+@router.patch("/admin/businesses/{business_id}/verification", response_model=AdminBusinessOut)
 def verify_business(
     business_id: str,
     decision: str = Query(pattern="^(verified|rejected)$"),
@@ -395,6 +395,7 @@ def get_requirement(requirement_id: str, db: Session = Depends(get_db), user: Us
     return RequirementDetail.model_validate({
         **RequirementOut.model_validate(requirement).model_dump(),
         "components": components,
+        "quotation_started": db.scalar(select(Quotation.id).where(Quotation.requirement_id == requirement.id)) is not None,
     })
 
 
@@ -409,6 +410,14 @@ def update_requirement(
     values = payload.model_dump(exclude_unset=True)
     if values.get("status") == "completed":
         fail(400, "Use the completion endpoint after all fulfilment tasks are complete.")
+    quoted_scope_fields = {
+        "title", "description", "category", "location", "budget", "deadline",
+        "expected_quantity", "preferences",
+    }
+    if quoted_scope_fields.intersection(values) and db.scalar(
+        select(Quotation.id).where(Quotation.requirement_id == requirement.id)
+    ):
+        fail(409, "This requirement's scope is locked because quotation requests have begun. Create a separate requirement for scope changes.")
     for key, value in values.items():
         setattr(requirement, key, value)
     db.commit()
@@ -444,7 +453,7 @@ def approve_plan(
 ):
     requirement = get_owned_requirement(db, requirement_id, user)
     if db.scalar(select(Quotation.id).where(Quotation.requirement_id == requirement.id)):
-        fail(409, "A plan with quotation history cannot be replaced. Update individual components without removing them.")
+        fail(409, "This plan is locked because quotation requests have begun. Quotation history and quoted scope cannot be changed.")
     incoming_ids = [component.id for component in payload.components if component.id]
     if len(incoming_ids) != len(set(incoming_ids)):
         fail(422, "Each component must have a unique ID.")

@@ -24,8 +24,6 @@ services:
           property: host
       - key: WEB_ORIGINS_EXTRA
         value: ""
-      - key: ADMIN_EMAILS
-        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL

@@ -72,6 +72,10 @@ class BusinessOut(ORMModel):
     created_at: datetime
 
 
+class AdminBusinessOut(BusinessOut):
+    documents: list[dict]
+
+
 class RequirementCreate(BaseModel):
     title: str = Field(min_length=3, max_length=180)
     description: str = Field(min_length=10, max_length=8000)
@@ -139,6 +143,7 @@ class ComponentOut(ORMModel):
 
 class RequirementDetail(RequirementOut):
     components: list[ComponentOut]
+    quotation_started: bool = False
 
 
 class ClarificationQuestion(BaseModel):

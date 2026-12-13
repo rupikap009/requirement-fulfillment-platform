@@ -5,7 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.config import Settings, settings
+from app.config import Settings
 from app.db import Base, get_db
 from app.main import app
 
@@ -33,14 +33,11 @@ class TestWorkflows:
                 yield session
 
         app.dependency_overrides[get_db] = override_db
-        self.previous_admin_emails = settings.admin_emails
-        settings.admin_emails = "admin@example.com"
         self.client = TestClient(app)
 
     def teardown_method(self):
         self.client.close()
         app.dependency_overrides.clear()
-        settings.admin_emails = self.previous_admin_emails
         Base.metadata.drop_all(bind=self.engine)
         self.engine.dispose()
 
@@ -52,6 +49,20 @@ class TestWorkflows:
         )
         assert response.status_code == 201, response.text
         return client, response.json()["user"]["id"]
+
+    def make_admin(self, email: str):
+        with self.session_factory() as session:
+            from app.models import User
+
+            user = session.query(User).filter_by(email=email).one()
+            user.is_admin = True
+            session.commit()
+
+    def test_registration_never_grants_admin_to_configured_email(self, monkeypatch):
+        monkeypatch.setenv("ADMIN_EMAILS", "admin@example.com")
+        admin_email_account, _ = self.register("admin@example.com", "Admin Email")
+        assert admin_email_account.get("/api/v1/auth/me").json()["is_admin"] is False
+        assert admin_email_account.get("/api/v1/admin/businesses").status_code == 403
 
     def test_owner_editable_plan_and_ai_configuration_error(self):
         organizer, organizer_id = self.register("organizer@example.com", "Event Organizer")
@@ -129,6 +140,8 @@ class TestWorkflows:
         provider, _ = self.register("provider@example.com", "Catering Owner")
         unlisted_provider, _ = self.register("unlisted@example.com", "New Catering Owner")
         admin, _ = self.register("admin@example.com", "Platform Admin")
+        self.make_admin("admin@example.com")
+        assert admin.get("/api/v1/auth/me").json()["is_admin"] is True
 
         business = provider.post(
             "/api/v1/businesses",
@@ -137,14 +150,22 @@ class TestWorkflows:
                 "description": "Catering services for local college events and organisations.",
                 "categories": ["Catering"],
                 "capabilities": ["buffet", "event catering"],
+                "documents": [{"name": "Business certificate", "url": "https://files.example.test/certificate.pdf"}],
                 "capacity": {"max_quantity": 700},
                 "location": {"city": "Hyderabad", "locality": "Abids", "latitude": 17.385, "longitude": 78.4867},
                 "service_areas": ["Abids", "Hyderabad"],
             },
         )
         assert business.status_code == 201
+        assert "documents" not in business.json()
         business_id = business.json()["id"]
         assert business.json()["verification_status"] == "pending"
+        pending_businesses = admin.get("/api/v1/admin/businesses")
+        assert pending_businesses.status_code == 200
+        submitted_profile = next(item for item in pending_businesses.json() if item["id"] == business_id)
+        assert submitted_profile["documents"] == [
+            {"name": "Business certificate", "url": "https://files.example.test/certificate.pdf"}
+        ]
         assert admin.patch(f"/api/v1/admin/businesses/{business_id}/verification?decision=verified").status_code == 200
         unlisted_business = unlisted_provider.post(
             "/api/v1/businesses",
@@ -223,6 +244,36 @@ class TestWorkflows:
             json={"component_id": "lunch-component", "business_id": business_id},
         )
         assert requested.status_code == 201
+        assert organizer.get(f"/api/v1/requirements/{requirement_id}").json()["quotation_started"] is True
+        locked_plan = organizer.put(
+            f"/api/v1/requirements/{requirement_id}/plan",
+            json={
+                "components": [
+                    {
+                        "id": "lunch-component",
+                        "title": "Changed lunch service",
+                        "description": "Changed catering scope after quote request.",
+                        "category": "Catering",
+                        "quantity": 500,
+                        "priority": "essential",
+                        "source": "user",
+                        "dependencies": [],
+                    }
+                ]
+            },
+        )
+        assert locked_plan.status_code == 409
+        assert "locked because quotation requests have begun" in locked_plan.json()["detail"]
+        locked_detail = organizer.get(f"/api/v1/requirements/{requirement_id}").json()
+        assert locked_detail["components"][0]["title"] == "Lunch service"
+        assert len(organizer.get("/api/v1/quotes").json()) == 1
+        locked_scope = organizer.patch(
+            f"/api/v1/requirements/{requirement_id}",
+            json={"description": "Changed scope after quotation request."},
+        )
+        assert locked_scope.status_code == 409
+        assert "scope is locked because quotation requests have begun" in locked_scope.json()["detail"]
+        assert organizer.get(f"/api/v1/requirements/{requirement_id}").json()["description"] == "Catering for a student event."
         assert organizer.get("/api/v1/dashboard").json()["pending_quotations"] == 1
         assert unlisted_provider.get("/api/v1/dashboard").json()["pending_quotations"] == 0
         assert provider.get("/api/v1/dashboard").json()["pending_quotations"] == 1

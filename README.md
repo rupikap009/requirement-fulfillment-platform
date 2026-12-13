@@ -27,7 +27,7 @@ The core product is multi-provider fulfilment—not a directory, shopping cart, 
 ## What is implemented
 
 - Account registration and login using secure, HTTP-only session cookies.
-- Requirement creation, editing, AI analysis, editable components and dependency validation.
+- Requirement creation, editing, AI analysis, editable components and dependency validation. Once any quotation request exists, the approved plan is locked to preserve quoted scope and history.
 - Provider business profiles, categories, capability and capacity details, service areas, availability, pricing ranges, portfolio metadata, and administrator verification.
 - Discovery restricted to verified businesses, with weighted capability, location, capacity, budget, availability and review matching. A provider whose declared maximum capacity is below the request is excluded; unknown capacity is scored conservatively.
 - Requirement-specific quotation requests, provider responses, negotiation statuses, and quotation messages.
@@ -105,12 +105,22 @@ Copy `backend/.env.example` to `backend/.env` for local API development. Importa
 | `DATABASE_URL` | SQLite URL locally; PostgreSQL is required in production. |
 | `WEB_ORIGINS` | Allowed frontend origin(s), comma-separated. |
 | `WEB_ORIGINS_EXTRA` | Additional allowed frontend origins, comma-separated. |
-| `ADMIN_EMAILS` | Comma-separated emails whose newly registered accounts receive administrator access. |
 | `GEMINI_API_KEY` | Optional locally; required to enable Gemini analysis. Keep it server-side. |
 | `GEMINI_MODEL` | Gemini model name; defaults to `gemini-2.5-flash`. |
 | `ACCESS_TOKEN_MINUTES` | Session token lifetime in minutes. |
 
 Never commit `.env` files, API keys, database credentials, or production secrets.
+
+### Provision administrator access
+
+Registration never grants administrator privileges based on an email address or deployment setting. First create and verify the intended account through the normal registration flow, then use an operator-controlled shell with the backend environment and database access:
+
+```sh
+cd backend
+python -m app.cli provision-admin admin@example.com
+```
+
+The command only promotes an existing account. Restrict access to the shell/database; do not expose this command through a public API.
 
 ## API overview
 
@@ -152,10 +162,10 @@ Review generated migrations before applying them. Local development uses automat
 
 1. Push this repository to GitHub.
 2. In Render, create a new **Blueprint Instance** and connect the repository.
-3. Set `ADMIN_EMAILS` to the intended administrator email(s).
-4. Set `GEMINI_API_KEY` if AI analysis should be enabled.
-5. Review the generated service configuration and deploy. Render builds the frontend and applies Alembic migrations as part of the API build.
-6. Open the URL Render assigns to `assemble-web`. The API health check is at `/health`.
+3. Set `GEMINI_API_KEY` if AI analysis should be enabled.
+4. Review the generated service configuration and deploy. Render builds the frontend and applies Alembic migrations as part of the API build.
+5. Open the URL Render assigns to `assemble-web`. The API health check is at `/health`.
+6. Register the intended administrator account normally, then provision it from an operator-controlled shell as documented above.
 
 The Blueprint uses Render's free plans to avoid assuming paid spend. **Render free PostgreSQL databases expire after 30 days and are not appropriate for persistent pilot or production data.** Before storing real user or business data, use a paid/persistent database plan, establish backups and retention, and review the deployment's security and privacy requirements. Hosting requires access to the Render account and GitHub repository; this repository alone does not create a live deployment or public URL.
 
@@ -167,6 +177,8 @@ The Blueprint uses Render's free plans to avoid assuming paid spend. **Render fr
 - Provider capacity and location data are self-reported profile data; confirm scope, availability, price and delivery directly through the quotation workflow.
 - Matching weights are initial heuristics, not scientifically validated rankings. Ranking never replaces organizer judgment.
 - The MVP does not include online payments, e-signatures, automated negotiation, file upload/storage, a map provider, or automated dispute resolution.
+- Verification documents are submitted as metadata and optional links, not uploaded or privately stored files. Only administrators can see submitted document metadata in the verification queue; the admin UI links only to HTTP(S) URLs and shows other values as text.
+- Quotation requests lock the requirement plan and quoted requirement scope. Start a separate requirement to quote changed scope; quotation records are not deleted or rewritten to accommodate edits.
 - The application has not been market-validated. Run the pilot with consenting organisers and real providers, and label any development-only sample records clearly.
 
 ## Repository layout
