@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "dev:api": "cd backend && uvicorn app.main:app --reload",
     "build": "tsc -b && vite build",
+    "test:api": "cd backend && pytest",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
