@@ -24,6 +24,12 @@ Requirement
 
 The core product is multi-provider fulfilment—not a directory, shopping cart, social feed, or general-purpose project manager. AI-generated plan components are suggestions and must be reviewed by the user. The system does not fabricate providers, quotations, availability, reviews, or provider verification.
 
+## Public interactive demo
+
+The sign-in screen includes **Explore the interactive demo**, which opens a self-contained walkthrough of a sample two-day college technology festival in Hyderabad. Visitors can try editing the sample plan, selecting sample providers and quotations, changing task states, adding a sample-only update and marking the scenario complete without creating an account.
+
+All demo businesses, fit scores, prices, quotations and work updates are fictional examples. Demo interactions stay in temporary browser state; they do not call the API, create records, or contact providers. The demo is for understanding the product flow and is not evidence that the underlying AI or live provider network has completed those actions. Use an account and real participating businesses to validate the production workflow.
+
 ## What is implemented
 
 - Account registration and login using secure, HTTP-only session cookies.

@@ -6,6 +6,7 @@ import {
   ShieldCheck, Sparkles, Users, X,
 } from "lucide-react";
 import { api, ApiError, json } from "./api";
+import DemoExperience from "./DemoExperience";
 
 type View = "overview" | "requirements" | "providers" | "business" | "quotes" | "workspace" | "admin";
 type User = { id: string; full_name: string; email: string; is_admin: boolean };
@@ -103,6 +104,8 @@ function errorText(error: unknown) {
 export default function AppNext() {
   const [user, setUser] = useState<User | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
+  const [demoOpen, setDemoOpen] = useState(false);
+  const [startRegistration, setStartRegistration] = useState(false);
   const [view, setView] = useState<View>("overview");
   const [requirements, setRequirements] = useState<Requirement[]>([]);
   const [businesses, setBusinesses] = useState<Business[]>([]);
@@ -236,6 +239,7 @@ export default function AppNext() {
         throw new ApiError("The signed-in account did not match the session returned by the API.", 401);
       }
       setUser(verifiedUser);
+      setStartRegistration(false);
       setGlobalError("");
       setToast(`Welcome${verifiedUser.full_name ? `, ${verifiedUser.full_name.split(" ")[0]}` : ""}.`);
     } catch (error) {
@@ -539,7 +543,8 @@ export default function AppNext() {
   }
 
   if (sessionLoading) return <div className="loading-screen"><div className="brand"><div className="brand-mark"><span /></div><span>assemble<span className="brand-period">.</span></span></div><div className="loading-spinner" /></div>;
-  if (!user) return <AuthScreen error={globalError} busy={formBusy} onSubmit={submitAuth} />;
+  if (demoOpen) return <DemoExperience onExit={() => setDemoOpen(false)} onCreateAccount={() => { setDemoOpen(false); setStartRegistration(true); }} />;
+  if (!user) return <AuthScreen error={globalError} busy={formBusy} onSubmit={submitAuth} onDemo={() => setDemoOpen(true)} initialMode={startRegistration ? "register" : "login"} />;
 
   return (
     <div className="app-shell">
@@ -590,8 +595,11 @@ export default function AppNext() {
   );
 }
 
-function AuthScreen({ error, busy, onSubmit }: { error: string; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+function AuthScreen({ error, busy, onSubmit, onDemo, initialMode }: {
+  error: string; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onDemo: () => void; initialMode: "login" | "register";
+}) {
+  const [mode, setMode] = useState<"login" | "register">(initialMode);
   return <div className="auth-page">
     <div className="auth-brand"><div className="brand"><div className="brand-mark"><span /></div><span>assemble<span className="brand-period">.</span></span></div><span className="auth-city"><MapPin size={14} /> Built for Hyderabad. Ready for everywhere.</span></div>
     <div className="auth-layout">
@@ -605,6 +613,7 @@ function AuthScreen({ error, busy, onSubmit }: { error: string; busy: boolean; o
         <label className="field-label">Password<input required type="password" minLength={mode === "register" ? 12 : 1} maxLength={128} name="password" autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder={mode === "register" ? "At least 12 characters" : "Your password"} /></label>
         <button className="button button-primary auth-submit" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"} <ArrowRight size={16} /></button>
         <div className="auth-switch">{mode === "login" ? "New to Assemble?" : "Already have an account?"}<button type="button" onClick={() => setMode(mode === "login" ? "register" : "login")}>{mode === "login" ? "Create an account" : "Sign in"}</button></div>
+        <button className="auth-demo-button" type="button" onClick={onDemo}><Sparkles size={15} /> Explore the interactive demo</button>
         <div className="auth-security"><ShieldCheck size={15} /> Session protected with secure, HttpOnly cookies.</div>
       </form>
     </div>
