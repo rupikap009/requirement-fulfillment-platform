@@ -41,6 +41,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const body = await response.json().catch(() => null) as { detail?: string } | null;
   if (!response.ok) {
     const message = typeof body?.detail === "string" ? body.detail : `Request failed (${response.status}).`;
+    if (
+      response.status === 401 &&
+      !["/auth/me", "/auth/login", "/auth/register"].includes(path.split("?")[0])
+    ) {
+      window.dispatchEvent(new CustomEvent("assemble:session-expired"));
+    }
     throw new ApiError(message, response.status);
   }
   return body as T;

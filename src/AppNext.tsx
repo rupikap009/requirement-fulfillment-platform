@@ -158,6 +158,22 @@ export default function AppNext() {
     }).finally(() => setSessionLoading(false));
   }, []);
 
+  useEffect(() => {
+    function handleExpiredSession() {
+      setUser(null);
+      setGlobalError("Your session expired. Sign in again to continue.");
+      setRequirements([]);
+      setBusinesses([]);
+      setQuotes([]);
+      setProviderRequests([]);
+      setCollaborations([]);
+      setActiveRequirement(null);
+      setActiveCollaboration(null);
+    }
+    window.addEventListener("assemble:session-expired", handleExpiredSession);
+    return () => window.removeEventListener("assemble:session-expired", handleExpiredSession);
+  }, []);
+
   useEffect(() => { void refreshWorkspace(); }, [refreshWorkspace]);
 
   useEffect(() => {
@@ -207,9 +223,21 @@ export default function AppNext() {
           password: form.get("password"),
         }),
       });
-      setUser(result.user);
+      let verifiedUser: User;
+      try {
+        verifiedUser = await api<User>("/auth/me");
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          throw new ApiError("Sign-in was accepted, but the browser session was not retained. Please retry; if it continues, the API cookie/CORS settings need attention.", 401);
+        }
+        throw error;
+      }
+      if (verifiedUser.id !== result.user.id) {
+        throw new ApiError("The signed-in account did not match the session returned by the API.", 401);
+      }
+      setUser(verifiedUser);
       setGlobalError("");
-      setToast(`Welcome${result.user.full_name ? `, ${result.user.full_name.split(" ")[0]}` : ""}.`);
+      setToast(`Welcome${verifiedUser.full_name ? `, ${verifiedUser.full_name.split(" ")[0]}` : ""}.`);
     } catch (error) {
       setGlobalError(errorText(error));
     } finally { setFormBusy(false); }
@@ -358,19 +386,27 @@ export default function AppNext() {
     finally { setViewLoading(false); }
   }
 
-  async function sendQuoteRequest(componentId: string, businessId: string) {
-    if (!requireSelection) return;
+  async function sendQuoteRequest(componentId: string, businessId: string): Promise<boolean> {
+    if (!requireSelection) return false;
     try {
       await api<Quote>(`/requirements/${requireSelection.id}/quote-requests`, {
         method: "POST", body: json({ component_id: componentId, business_id: businessId }),
       });
       setToast("Quotation request sent to the verified provider.");
       await refreshWorkspace();
-      const detail = await api<Requirement>(`/requirements/${requireSelection.id}`);
-      setActiveRequirement(detail);
-      const refreshedMatches = await api<Match[]>(`/requirements/${requireSelection.id}/matches`);
-      setMatches(refreshedMatches);
-    } catch (error) { setGlobalError(errorText(error)); }
+      try {
+        const detail = await api<Requirement>(`/requirements/${requireSelection.id}`);
+        setActiveRequirement(detail);
+        const refreshedMatches = await api<Match[]>(`/requirements/${requireSelection.id}/matches`);
+        setMatches(refreshedMatches);
+      } catch (error) {
+        setGlobalError(errorText(error));
+      }
+      return true;
+    } catch (error) {
+      setGlobalError(errorText(error));
+      return false;
+    }
   }
 
   async function createBusiness(event: FormEvent<HTMLFormElement>) {
@@ -402,7 +438,8 @@ export default function AppNext() {
         }),
       });
       setBusinesses((items) => [business, ...items]);
-      setToast("Business profile submitted. It will be discoverable after admin verification.");
+      setGlobalError("");
+      setToast(`${business.business_name} was submitted successfully. It will be discoverable after admin verification.`);
       formElement.reset();
     } catch (error) { setGlobalError(errorText(error)); }
     finally { setFormBusy(false); }
@@ -508,7 +545,7 @@ export default function AppNext() {
     <div className="app-shell">
       <aside className={`sidebar ${menuOpen ? "sidebar-open" : ""}`}>
         <div className="brand"><div className="brand-mark"><span /></div><span>assemble<span className="brand-period">.</span></span><button className="icon-button mobile-close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X size={18} /></button></div>
-        <div className="workspace-switcher"><div className="workspace-avatar">{user.full_name.slice(0, 1).toUpperCase()}</div><div className="workspace-meta"><strong>{user.full_name}</strong><span>Personal workspace</span></div><ChevronDown size={15} /></div>
+        <div className="workspace-switcher"><div className="workspace-avatar">{user.full_name.slice(0, 1).toUpperCase()}</div><div className="workspace-meta"><strong>{user.full_name}</strong><span>Personal workspace</span></div></div>
         <div className="nav-label">FULFILMENT</div>
         <nav className="main-nav" aria-label="Main navigation">
           {nav.map(({ key, label, icon: Icon }) => <button key={key} className={`nav-item ${view === key ? "active" : ""}`} onClick={() => { setView(key); setMenuOpen(false); if (key === "requirements" && requirements[0]) void openRequirement(requirements[0].id); }}>
@@ -519,7 +556,7 @@ export default function AppNext() {
           {user.is_admin && <button className={`nav-item ${view === "admin" ? "active" : ""}`} onClick={() => { setView("admin"); setMenuOpen(false); }}><ShieldCheck size={18} /><span>Administration</span></button>}
         </nav>
         <div className="sidebar-bottom">
-          <div className="help-card"><div className="help-icon"><CircleHelp size={17} /></div><div><strong>Built for real work</strong><span>Plans and provider data stay transparent.</span></div><ArrowRight size={15} /></div>
+          <div className="help-card"><div className="help-icon"><CircleHelp size={17} /></div><div><strong>Built for real work</strong><span>Plans and provider data stay transparent.</span></div></div>
           <div className="profile-row"><div className="profile-avatar">{user.full_name.slice(0, 1).toUpperCase()}</div><div className="profile-meta"><strong>{user.full_name}</strong><span>{user.is_admin ? "Platform administrator" : "Flexible workspace role"}</span></div><button className="icon-button" onClick={signOut} aria-label="Sign out"><LogOut size={15} /></button></div>
         </div>
       </aside>
@@ -528,7 +565,7 @@ export default function AppNext() {
           <button className="icon-button menu-button" aria-label="Open menu" onClick={() => setMenuOpen(true)}><Menu size={20} /></button>
           <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{nav.find((item) => item.key === view)?.label ?? "Administration"}</strong></div>
           <div className="topbar-right">
-            <span className="location-pill"><MapPin size={14} /> Hyderabad <ChevronDown size={13} /></span>
+            <span className="location-pill"><MapPin size={14} /> Hyderabad</span>
             <button className="icon-button notification-button" aria-label="Notifications" onClick={() => setNotificationsOpen((open) => !open)}><Bell size={18} />{dashboard?.unread_notifications ? <i /> : null}</button>
             <div className="topbar-avatar">{user.full_name.slice(0, 1).toUpperCase()}</div>
           </div>
@@ -656,7 +693,7 @@ function AnalysisPanel({ analysis, busy, onAnswer }: { analysis: Analysis; busy:
 function ProvidersPage({ requirements, active, matches, loading, onSelectRequirement, onRequest, onEditPlan }: {
   requirements: Requirement[];
   active: Requirement | null; matches: Match[]; loading: boolean; onSelectRequirement: (id: string) => void;
-  onRequest: (componentId: string, businessId: string) => void; onEditPlan: () => void;
+  onRequest: (componentId: string, businessId: string) => Promise<boolean>; onEditPlan: () => void;
 }) {
   const [category, setCategory] = useState("All categories");
   const [query, setQuery] = useState("");
@@ -672,15 +709,24 @@ function ProvidersPage({ requirements, active, matches, loading, onSelectRequire
   </>;
 }
 
-function ProviderCard({ match, onRequest }: { match: Match; onRequest: (componentId: string, businessId: string) => void }) {
+function ProviderCard({ match, onRequest }: { match: Match; onRequest: (componentId: string, businessId: string) => Promise<boolean> }) {
   const [sent, setSent] = useState(false);
-  return <article className="provider-card"><div className="provider-card-top"><div className="provider-avatar"><BriefcaseBusiness size={17} /></div><span className="verified-tag"><ShieldCheck size={12} /> VERIFIED</span></div><div className="provider-name-row"><div><h3>{match.business.business_name}</h3><span>{match.business.categories.join(" · ")}</span></div><span className="match-score">{Math.round(match.score * 100)}<small>%</small><em>fit</em></span></div><p className="provider-description">{match.business.description}</p><div className="provider-facts"><span><MapPin size={14} />{locationLabel(match.business.location)}</span><span><Users size={14} />{match.business.capacity.max_quantity ? `Up to ${match.business.capacity.max_quantity}` : "Capacity not listed"}</span><span><ClipboardList size={14} />For: {match.component_title}</span></div><div className="provider-tags">{match.explanation.slice(0, 4).map((reason) => <span key={reason}>{reason}</span>)}</div><div className="provider-match-reason"><span className="match-dot" />Ranked for category, location, capacity, budget, availability and verified feedback.</div><button className={`button ${sent ? "button-requested" : "button-primary provider-action"}`} disabled={sent} onClick={() => { onRequest(match.component_id, match.business.id); setSent(true); }}>{sent ? <><Check size={15} /> Request sent</> : <>Request a quotation <ArrowRight size={15} /></>}</button></article>;
+  const [busy, setBusy] = useState(false);
+  async function requestQuote() {
+    setBusy(true);
+    try {
+      if (await onRequest(match.component_id, match.business.id)) setSent(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <article className="provider-card"><div className="provider-card-top"><div className="provider-avatar"><BriefcaseBusiness size={17} /></div><span className="verified-tag"><ShieldCheck size={12} /> VERIFIED</span></div><div className="provider-name-row"><div><h3>{match.business.business_name}</h3><span>{match.business.categories.join(" · ")}</span></div><span className="match-score">{Math.round(match.score * 100)}<small>%</small><em>fit</em></span></div><p className="provider-description">{match.business.description}</p><div className="provider-facts"><span><MapPin size={14} />{locationLabel(match.business.location)}</span><span><Users size={14} />{match.business.capacity.max_quantity ? `Up to ${match.business.capacity.max_quantity}` : "Capacity not listed"}</span><span><ClipboardList size={14} />For: {match.component_title}</span></div><div className="provider-tags">{match.explanation.slice(0, 4).map((reason) => <span key={reason}>{reason}</span>)}</div><div className="provider-match-reason"><span className="match-dot" />Ranked for category, location, capacity, budget, availability and verified feedback.</div><button className={`button ${sent ? "button-requested" : "button-primary provider-action"}`} disabled={sent || busy} onClick={() => void requestQuote()}>{busy ? "Sending request…" : sent ? <><Check size={15} /> Request sent</> : <>Request a quotation <ArrowRight size={15} /></>}</button></article>;
 }
 
 function BusinessPage({ businesses, busy, onSubmit }: { businesses: Business[]; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
   return <>
     <PageHeader eyebrow="OFFER WHAT YOU DO" title="Your business network" description="Businesses describe their capabilities once and can be discovered for relevant requirements. Your account can also create requirements." />
-    {businesses.length > 0 && <section className="business-owned-list">{businesses.map((business) => <div className="business-owned-card" key={business.id}><div className="provider-avatar"><BriefcaseBusiness size={17} /></div><div><strong>{business.business_name}</strong><span>{business.categories.join(" · ")} · {locationLabel(business.location)}</span></div><span className={`status-pill status-${business.verification_status}`}><i />{pretty(business.verification_status)}</span></div>)}</section>}
+    {businesses.length > 0 && <section className="business-owned-list" aria-label="Submitted business profiles">{businesses.map((business) => <div className="business-owned-card" key={business.id}><div className="provider-avatar"><BriefcaseBusiness size={17} /></div><div><strong>{business.business_name}</strong><span>{business.categories.join(" · ")} · {locationLabel(business.location)}</span><small>{business.description}</small><small>Capabilities: {business.capabilities.join(", ") || "Not specified"} · Service areas: {business.service_areas.join(", ") || "Not specified"} · Capacity: {business.capacity.max_quantity ?? "Not specified"}</small></div><span className={`status-pill status-${business.verification_status}`}><i />{pretty(business.verification_status)}</span></div>)}</section>}
     <div className="business-form-layout"><div className="form-aside"><div className="aside-icon"><BriefcaseBusiness size={21} /></div><h2>Let the right work find you.</h2><p>Share what your team can reliably deliver, where you work, your capacity and how you operate.</p><div className="verification-steps"><span><i>1</i> Submit your profile and proof</span><span><i>2</i> Platform admin reviews it</span><span><i>3</i> Verified services can be matched</span></div><div className="privacy-hint"><ShieldCheck size={15} /> No paid placement. Suitability determines discovery.</div></div>
       <form className="business-form" onSubmit={onSubmit}><div className="form-section-title"><strong>Business details</strong><span>Required fields are marked</span></div><div className="form-grid"><Field label="Business name" name="business_name" required placeholder="Registered or trading name" /><Field label="Service categories" name="categories" required placeholder="Catering, Sound & lighting" hint="Separate categories with commas." /><Field label="About your business" name="description" required minLength={20} wide placeholder="Describe the work you do and what makes your team capable." /><Field label="Capabilities" name="capabilities" placeholder="Buffet service, live sound, setup" hint="Specific capabilities help relevant matching." /><Field label="Maximum capacity" name="max_quantity" type="number" placeholder="People, units or jobs" /><Field label="Locality" name="locality" placeholder="Abids" /><Field label="City" name="city" placeholder="Hyderabad" /><Field label="District / State" name="district" placeholder="Hyderabad / Telangana" /><Field label="Service areas" name="service_areas" placeholder="Abids, Secunderabad, Hyderabad" hint="Nearby areas, comma-separated." /><Field label="Contact email" name="contact_email" type="email" placeholder="business@example.com" /><Field label="Contact phone" name="contact_phone" placeholder="+91…" /><Field label="Operating hours" name="operating_hours" placeholder="Mon–Sat, 9am–6pm" /><Field label="Price range minimum (₹)" name="price_min" type="number" placeholder="Optional" /><Field label="Price range maximum (₹)" name="price_max" type="number" placeholder="Optional" /><Field label="Portfolio links" name="portfolio" wide placeholder="https://… (separate links with commas)" /><Field label="Verification document links" name="documents" wide placeholder="Private document URL (secure file uploads coming next)" /></div><div className="form-footer"><span>Profiles are not publicly discoverable until reviewed and verified by an administrator.</span><button className="button button-primary" disabled={busy}>{busy ? "Submitting…" : "Submit for verification"} <ArrowRight size={15} /></button></div></form>
     </div>

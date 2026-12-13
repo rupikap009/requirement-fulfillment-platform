@@ -144,6 +144,7 @@ class ComponentOut(ORMModel):
 class RequirementDetail(RequirementOut):
     components: list[ComponentOut]
     quotation_started: bool = False
+    quotation_started: bool = False
 
 
 class ClarificationQuestion(BaseModel):

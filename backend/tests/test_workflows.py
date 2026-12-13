@@ -245,6 +245,7 @@ class TestWorkflows:
         )
         assert requested.status_code == 201
         assert organizer.get(f"/api/v1/requirements/{requirement_id}").json()["quotation_started"] is True
+        assert organizer.get(f"/api/v1/requirements/{requirement_id}").json()["quotation_started"] is True
         locked_plan = organizer.put(
             f"/api/v1/requirements/{requirement_id}/plan",
             json={
