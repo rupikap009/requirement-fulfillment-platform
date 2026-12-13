@@ -34,7 +34,6 @@ services:
   - type: web
     name: assemble-web
     runtime: static
-    region: oregon
     buildCommand: npm ci && npm run build
     staticPublishPath: ./dist
     envVars:
