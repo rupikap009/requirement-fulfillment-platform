@@ -5,7 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.config import Settings
+from app.config import Settings, settings
 from app.db import Base, get_db
 from app.main import app
 
@@ -63,6 +63,27 @@ class TestWorkflows:
         admin_email_account, _ = self.register("admin@example.com", "Admin Email")
         assert admin_email_account.get("/api/v1/auth/me").json()["is_admin"] is False
         assert admin_email_account.get("/api/v1/admin/businesses").status_code == 403
+
+    def test_production_auth_cookie_supports_cross_origin_frontend(self, monkeypatch):
+        monkeypatch.setattr(settings, "app_env", "production")
+        response = self.client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": "Cookie Tester",
+                "email": "cookie@example.com",
+                "password": "Long-enough-pass-123",
+            },
+        )
+        assert response.status_code == 201
+        cookie_header = response.headers["set-cookie"].lower()
+        assert "samesite=none" in cookie_header
+        assert "secure" in cookie_header
+        assert "httponly" in cookie_header
+        response = self.client.post("/api/v1/auth/logout")
+        assert response.status_code == 204
+        assert "assemble_session" in response.headers["set-cookie"]
+        assert "samesite=none" in response.headers["set-cookie"].lower()
+        assert "secure" in response.headers["set-cookie"].lower()
 
     def test_owner_editable_plan_and_ai_configuration_error(self):
         organizer, organizer_id = self.register("organizer@example.com", "Event Organizer")

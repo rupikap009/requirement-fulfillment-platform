@@ -237,7 +237,7 @@ def set_session_cookie(response: Response, token: str) -> None:
         value=token,
         httponly=True,
         secure=settings.app_env == "production",
-        samesite="lax",
+        samesite="none" if settings.app_env == "production" else "lax",
         max_age=settings.access_token_minutes * 60,
         path="/",
     )
@@ -273,7 +273,14 @@ def login(payload: UserLogin, response: Response, db: Session = Depends(get_db))
 
 @router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
 def logout(response: Response):
-    response.delete_cookie(key="assemble_session", path="/", httponly=True, secure=settings.app_env == "production", samesite="lax")
+    response.delete_cookie(
+        key="assemble_session",
+        path="/",
+        httponly=True,
+        secure=settings.app_env == "production",
+        samesite="none" if settings.app_env == "production" else "lax",
+    )
+    response.status_code = status.HTTP_204_NO_CONTENT
     return response
 
 
