@@ -18,10 +18,7 @@ services:
           name: assemble-db
           property: connectionString
       - key: WEB_ORIGINS
-        fromService:
-          name: assemble-web
-          type: web
-          property: host
+        value: https://assemble-web.onrender.com
       - key: WEB_ORIGINS_EXTRA
         value: ""
       - key: GEMINI_API_KEY
@@ -35,11 +32,8 @@ services:
     buildCommand: npm ci && npm run build
     staticPublishPath: ./dist
     envVars:
-      - key: VITE_API_HOST
-        fromService:
-          name: assemble-api
-          type: web
-          property: host
+      - key: VITE_API_URL
+        value: https://assemble-api.onrender.com/api/v1
     routes:
       - type: rewrite
         source: /*

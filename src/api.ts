@@ -1,8 +1,15 @@
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
 const configuredApiHost = import.meta.env.VITE_API_HOST?.trim();
+const apiHostUrl = configuredApiHost
+  ? `${/^https?:\/\//i.test(configuredApiHost) ? "" : "https://"}${configuredApiHost}`
+  : null;
 const apiBase = (
   configuredApiUrl ||
-  (configuredApiHost ? `https://${configuredApiHost}/api/v1` : "http://localhost:8000/api/v1")
+  (apiHostUrl
+    ? `${apiHostUrl.replace(/\/+$/, "")}/api/v1`
+    : import.meta.env.PROD
+      ? "https://assemble-api.onrender.com/api/v1"
+      : "http://localhost:8000/api/v1")
 ).replace(/\/+$/, "");
 
 export class ApiError extends Error {
